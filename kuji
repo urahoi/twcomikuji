@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>おみくじ</title>
+  <style>
+    :root { --r: 18px; }
+    body{
+      margin:0; font-family: system-ui, -apple-system, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+      background: #0b1220; color:#eaf0ff; display:flex; min-height:100vh; align-items:center; justify-content:center;
+    }
+    .card{
+      width:min(520px, 92vw);
+      background: rgba(255,255,255,.06);
+      border:1px solid rgba(255,255,255,.12);
+      border-radius: var(--r);
+      box-shadow: 0 16px 48px rgba(0,0,0,.35);
+      padding: 22px;
+    }
+    h1{ margin:0 0 12px; font-size:20px; font-weight:700; letter-spacing:.06em;}
+    .result{
+      margin:14px 0 18px;
+      padding:18px;
+      border-radius: var(--r);
+      background: rgba(255,255,255,.06);
+      border:1px dashed rgba(255,255,255,.18);
+      min-height: 96px;
+      display:flex; align-items:center; justify-content:center;
+      text-align:center;
+    }
+    .fortune{ font-size:32px; font-weight:900; }
+    .msg{ margin-top:10px; font-size:14px; opacity:.92; line-height:1.55; }
+    .row{ display:flex; gap:10px; flex-wrap:wrap; }
+    button{
+      flex:1;
+      padding:12px 14px;
+      border-radius: 14px;
+      border:1px solid rgba(255,255,255,.18);
+      background: rgba(255,255,255,.10);
+      color: inherit;
+      font-weight:700;
+      cursor:pointer;
+    }
+    button:hover{ background: rgba(255,255,255,.16); }
+    button:active{ transform: translateY(1px); }
+    .muted{ opacity:.75; font-size:12px; margin-top:10px; }
+    .history{
+      margin-top:14px;
+      padding-top:12px;
+      border-top:1px solid rgba(255,255,255,.12);
+      font-size:12px;
+      opacity:.9;
+    }
+    .chips{ display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;}
+    .chip{
+      padding:6px 10px;
+      border-radius:999px;
+      background: rgba(255,255,255,.08);
+      border:1px solid rgba(255,255,255,.12);
+      white-space:nowrap;
+    }
+    .shake{ animation: shake .45s ease-in-out; }
+    @keyframes shake{
+      0%,100%{ transform: translateX(0); }
+      20%{ transform: translateX(-6px); }
+      40%{ transform: translateX(6px); }
+      60%{ transform: translateX(-4px); }
+      80%{ transform: translateX(4px); }
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>今日のおみくじ</h1>
+
+    <section class="result" id="result">
+      <div>
+        <div class="fortune" id="fortune">—</div>
+        <div class="msg" id="message">ボタンを押して引いてください</div>
+      </div>
+    </section>
+
+    <div class="row">
+      <button id="draw">おみくじを引く</button>
+      <button id="share" disabled>結果をシェア</button>
+      <button id="reset">履歴リセット</button>
+    </div>
+
+    <div class="muted">
+      ※履歴はこのブラウザ内（localStorage）に保存されます。
+    </div>
+
+    <section class="history">
+      <div>最近の結果（最大10件）</div>
+      <div class="chips" id="chips"></div>
+    </section>
+  </main>
+
+<script>
+  // ここを変えると中身を簡単にカスタムできます
+  const fortunes = [
+    { name: "大吉", weight: 6,  msg: "追い風。迷ったら“やる”が正解。小さく始めて一気に伸ばす。" },
+    { name: "中吉", weight: 12, msg: "堅実が吉。整理整頓と段取りで勝てる。締切前倒しが◎。" },
+    { name: "小吉", weight: 20, msg: "コツコツ運。今日は積み上げが効く日。連絡は短く早く。" },
+    { name: "吉",   weight: 28, msg: "安定。いつも通りを丁寧に。睡眠と水分でパフォーマンスUP。" },
+    { name: "末吉", weight: 22, msg: "ゆっくり好転。焦らず確認を一つ増やすとミスが減る。" },
+    { name: "凶",   weight: 10, msg: "無理は禁物。大事な決断は一晩置く。優先順位を3つに絞る。" },
+    { name: "大凶", weight: 2,  msg: "守りの日。予定を詰めない。連絡・支払い・バックアップを確認。" },
+  ];
+
+  const KEY = "omikuji_history_v1";
+  const $ = (id) => document.getElementById(id);
+
+  function loadHistory(){
+    try { return JSON.parse(localStorage.getItem(KEY) || "[]"); }
+    catch { return []; }
+  }
+  function saveHistory(arr){
+    localStorage.setItem(KEY, JSON.stringify(arr));
+  }
+
+  function weightedPick(items){
+    const total = items.reduce((s, x) => s + x.weight, 0);
+    let r = Math.random() * total;
+    for (const it of items){
+      r -= it.weight;
+      if (r <= 0) return it;
+    }
+    return items[items.length - 1];
+  }
+
+  function formatDate(d){
+    const y = d.getFullYear();
+    const m = String(d.getMonth()+1).padStart(2,"0");
+    const day = String(d.getDate()).padStart(2,"0");
+    const hh = String(d.getHours()).padStart(2,"0");
+    const mm = String(d.getMinutes()).padStart(2,"0");
+    return `${y}-${m}-${day} ${hh}:${mm}`;
+  }
+
+  function renderHistory(){
+    const chips = $("chips");
+    chips.innerHTML = "";
+    const hist = loadHistory();
+    for (const h of hist){
+      const div = document.createElement("div");
+      div.className = "chip";
+      div.textContent = `${h.fortune}（${h.at}）`;
+      chips.appendChild(div);
+    }
+    $("share").disabled = hist.length === 0;
+  }
+
+  function setResult(f){
+    $("fortune").textContent = f.name;
+    $("message").textContent = f.msg;
+  }
+
+  function draw(){
+    const resultBox = $("result");
+    resultBox.classList.remove("shake");
+    void resultBox.offsetWidth; // reflow
+    resultBox.classList.add("shake");
+
+    // 演出：少し待ってから確定
+    $("fortune").textContent = "…";
+    $("message").textContent = "引いています…";
+    $("share").disabled = true;
+
+    setTimeout(() => {
+      const f = weightedPick(fortunes);
+      setResult(f);
+
+      const hist = loadHistory();
+      hist.unshift({ fortune: f.name, at: formatDate(new Date()) });
+      saveHistory(hist.slice(0, 10));
+      renderHistory();
+      $("share").disabled = false;
+    }, 450);
+  }
+
+  function share(){
+    const hist = loadHistory();
+    if (hist.length === 0) return;
+    const latest = hist[0];
+    const text = `おみくじ結果：${latest.fortune}（${latest.at}）`;
+    if (navigator.share){
+      navigator.share({ title: "おみくじ", text }).catch(()=>{});
+    } else {
+      navigator.clipboard?.writeText(text);
+      $("message").textContent = "結果をクリップボードにコピーしました";
+    }
+  }
+
+  function reset(){
+    localStorage.removeItem(KEY);
+    $("fortune").textContent = "—";
+    $("message").textContent = "ボタンを押して引いてください";
+    renderHistory();
+  }
+
+  $("draw").addEventListener("click", draw);
+  $("share").addEventListener("click", share);
+  $("reset").addEventListener("click", reset);
+
+  renderHistory();
+</script>
+</body>
+</html>
